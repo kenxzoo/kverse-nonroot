@@ -8,7 +8,6 @@ set -euo pipefail
 REPO=${KV_REPO:-kenxzoo/kverse-nonroot}
 BRANCH=${KV_BRANCH:-main}
 
-[[ -r /dev/tty ]] || { echo "[GAGAL] tidak ada terminal untuk bertanya. Isi variabel lewat environment." >&2; exit 1; }
 
 # ask <nama_var> <pertanyaan> [secret]
 ask() {
@@ -16,9 +15,9 @@ ask() {
   [[ -n ${!var:-} ]] && return 0
   local val
   if [[ -n $secret ]]; then
-    read -rsp "$text: " val < /dev/tty; echo
+    read -rsp "$text: " val; echo
   else
-    read -rp "$text: " val < /dev/tty
+    read -rp "$text: " val
   fi
   [[ -n $val ]] || { echo "[GAGAL] $var tidak boleh kosong" >&2; exit 1; }
   printf -v "$var" '%s' "$val"
