@@ -4,19 +4,15 @@ Installer KVERSE Lite untuk container **tanpa root** (misalnya Pterodactyl). Tid
 
 ## Jalankan langsung
 
-Isi nilai berikut, lalu jalankan di shell container:
+Di shell container, jalankan:
 
 ```bash
-PANEL_DOMAIN=panel.domainmu.com \
-ADMIN_EMAIL=kamu@email.com \
-ADMIN_USER=admin \
-ADMIN_PASS='minimal12karakter' \
-TUNNEL_TOKEN='eyJ...' \
-REDIS_URL='rediss://default:PASS@host:6379' \
 bash <(curl -fsSL https://raw.githubusercontent.com/kenxzoo/kverse-nonroot/main/run.sh)
 ```
 
-Setelah selesai, tambahkan route di Cloudflare Tunnel: hostname `PANEL_DOMAIN`, service `http://localhost:8080`.
+Script akan menanyakan satu per satu: domain panel, email admin, username admin, password admin, token Cloudflare Tunnel, dan `REDIS_URL`. Password dan token tidak ditampilkan saat diketik.
+
+Setelah selesai, tambahkan route di Cloudflare Tunnel: hostname sesuai domain panel, service `http://localhost:8080`.
 
 Setelah container restart, jalankan `~/kverse/start-all.sh`.
 
@@ -24,7 +20,7 @@ Setelah container restart, jalankan `~/kverse/start-all.sh`.
 
 | File | Fungsi |
 |---|---|
-| `run.sh` | Mengunduh repo dan memanggil installer |
+| `run.sh` | Menanyakan nilai, mengunduh repo, lalu memanggil installer |
 | `install-nonroot.sh` | Installer utama |
 | `kverse.tar.gz` | Paket panel (dari `prebuilt/` repo kverse-lites) |
 | `kenverse-daemon-nonroot` | Daemon yang sudah dipatch untuk mode non-root |

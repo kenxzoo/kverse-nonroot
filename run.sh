@@ -1,24 +1,36 @@
 #!/usr/bin/env bash
-# Mengunduh repo kverse-nonroot lalu langsung menjalankan installer.
-# Semua nilai wajib lewat environment variable (tidak ada prompt).
+# Mengunduh repo kverse-nonroot lalu menjalankan installer.
+# Nilai yang belum diisi lewat environment variable akan ditanyakan satu per satu.
 #
-#   PANEL_DOMAIN=panel.domainmu.com ADMIN_EMAIL=kamu@email.com ADMIN_USER=admin \
-#   ADMIN_PASS='minimal12karakter' TUNNEL_TOKEN='eyJ...' \
-#   REDIS_URL='rediss://default:PASS@host:6379' \
 #   bash <(curl -fsSL https://raw.githubusercontent.com/kenxzoo/kverse-nonroot/main/run.sh)
 set -euo pipefail
 
 REPO=${KV_REPO:-kenxzoo/kverse-nonroot}
 BRANCH=${KV_BRANCH:-main}
 
-missing=()
-for v in PANEL_DOMAIN ADMIN_EMAIL ADMIN_USER ADMIN_PASS TUNNEL_TOKEN REDIS_URL; do
-  [[ -n ${!v:-} ]] || missing+=("$v")
-done
-if (( ${#missing[@]} )); then
-  echo "[GAGAL] variabel belum diisi: ${missing[*]}" >&2
-  exit 1
-fi
+[[ -r /dev/tty ]] || { echo "[GAGAL] tidak ada terminal untuk bertanya. Isi variabel lewat environment." >&2; exit 1; }
+
+# ask <nama_var> <pertanyaan> [secret]
+ask() {
+  local var=$1 text=$2 secret=${3:-}
+  [[ -n ${!var:-} ]] && return 0
+  local val
+  if [[ -n $secret ]]; then
+    read -rsp "$text: " val < /dev/tty; echo
+  else
+    read -rp "$text: " val < /dev/tty
+  fi
+  [[ -n $val ]] || { echo "[GAGAL] $var tidak boleh kosong" >&2; exit 1; }
+  printf -v "$var" '%s' "$val"
+  export "$var"
+}
+
+ask PANEL_DOMAIN  "Domain panel (contoh panel.domainmu.com)"
+ask ADMIN_EMAIL   "Email admin"
+ask ADMIN_USER    "Username admin"
+ask ADMIN_PASS    "Password admin (minimal 12 karakter, tidak ditampilkan)" secret
+ask TUNNEL_TOKEN  "Token Cloudflare Tunnel (tidak ditampilkan)" secret
+ask REDIS_URL     "REDIS_URL (contoh rediss://default:PASS@host:6379)"
 
 DEST=$(mktemp -d "$HOME/kverse-nonroot-src.XXXXXX")
 echo "Mengunduh $REPO ($BRANCH) ke $DEST ..."
