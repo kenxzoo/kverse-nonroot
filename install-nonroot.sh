@@ -6,7 +6,11 @@
 # Pemakaian (semua nilai lewat environment, tanpa prompt):
 #   PANEL_DOMAIN=panel.domainmu.com ADMIN_EMAIL=a@b.com ADMIN_USER=admin \
 #   ADMIN_PASS='minimal12karakter' TUNNEL_TOKEN='eyJ...' \
+#   DATABASE_URL='postgresql://user:pass@host:5432/db' \
 #   REDIS_URL='rediss://default:PASS@host:6379' bash install-nonroot.sh
+#
+# PostgreSQL wajib eksternal (14+). PostgreSQL embedded tidak bisa jalan di container
+# yang UID-nya tidak punya entri di /etc/passwd (initdb gagal).
 set -euo pipefail
 
 BUNDLE=$(cd "$(dirname "$0")" && pwd)
@@ -17,7 +21,7 @@ ADMIN_USER=${ADMIN_USER:?isi ADMIN_USER}
 ADMIN_PASS=${ADMIN_PASS:?isi ADMIN_PASS (minimal 12 karakter)}
 TUNNEL_TOKEN=${TUNNEL_TOKEN:?isi TUNNEL_TOKEN Cloudflare (diawali eyJ)}
 REDIS_URL=${REDIS_URL:?isi REDIS_URL, contoh rediss://default:PASS@host:6379}
-PG_PORT=${PG_PORT:-5433}
+DATABASE_URL=${DATABASE_URL:?isi DATABASE_URL PostgreSQL, contoh postgresql://user:pass@host:5432/db}
 ENVF=$ROOT/.env
 
 say(){ printf '\n== %s ==\n' "$*"; }
@@ -32,6 +36,7 @@ envget(){ grep "^$1=" "$ENVF" 2>/dev/null | head -1 | cut -d= -f2- || true; }
 (( ${#ADMIN_PASS} >= 12 )) || die "ADMIN_PASS minimal 12 karakter"
 [[ $TUNNEL_TOKEN =~ ^eyJ[A-Za-z0-9+/=_-]{20,}$ ]] || die "TUNNEL_TOKEN tidak valid"
 [[ $REDIS_URL =~ ^rediss?:// ]] || die "REDIS_URL harus diawali redis:// atau rediss://"
+[[ $DATABASE_URL =~ ^postgres(ql)?:// ]] || die "DATABASE_URL harus diawali postgresql://"
 [[ $(uname -m) == x86_64 ]] || die "hanya x86_64"
 command -v node >/dev/null || die "node tidak ditemukan"
 node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 20 ? 0 : 1)' \
@@ -54,10 +59,7 @@ WS_JWT_SECRET=$(rnd 32)
 E
   )
 fi
-DB_PASSWORD=$(envget DB_PASSWORD)
-[[ -n $DB_PASSWORD ]] || die "DB_PASSWORD kosong di $ENVF"
-DATABASE_URL="postgresql://kverse:$DB_PASSWORD@127.0.0.1:$PG_PORT/kverse"
-export DB_PASSWORD PG_PORT DATABASE_URL ADMIN_EMAIL ADMIN_USER ADMIN_PASS
+export DATABASE_URL ADMIN_EMAIL ADMIN_USER ADMIN_PASS
 
 # ── Paket panel ──
 say "Menyalin paket panel"
@@ -97,30 +99,10 @@ if [[ ! -x $CF ]]; then
   chmod 755 "$CF"
 fi
 
-# ── PostgreSQL embedded (binary dari npm, tanpa root) ──
-say "Menyiapkan PostgreSQL embedded"
-PGBIN=$ROOT/pgpkg/node_modules/@embedded-postgres/linux-x64/native/bin
-if [[ ! -x $PGBIN/postgres ]]; then
-  (cd "$ROOT/pgpkg" && { [[ -f package.json ]] || npm init -y >/dev/null; } \
-    && npm install --no-audit --no-fund --loglevel=error embedded-postgres@17.12.0-beta.19)
-fi
-[[ -x $PGBIN/initdb ]] || die "binary PostgreSQL tidak ditemukan di $PGBIN"
-if [[ ! -f $ROOT/pg/data/PG_VERSION ]]; then
-  printf '%s' "$DB_PASSWORD" > "$ROOT/pg/pwfile"
-  "$PGBIN/initdb" -D "$ROOT/pg/data" -U postgres --pwfile="$ROOT/pg/pwfile" -A scram-sha-256 >/dev/null
-  rm -f "$ROOT/pg/pwfile"
-fi
-if ! "$PGBIN/pg_ctl" -D "$ROOT/pg/data" status >/dev/null 2>&1; then
-  "$PGBIN/pg_ctl" -D "$ROOT/pg/data" \
-    -o "-p $PG_PORT -k $ROOT/run -c listen_addresses=127.0.0.1" \
-    -l "$ROOT/logs/postgres.log" -w start >/dev/null
-fi
-
 # ── Dependensi Prisma & helper ──
 say "Memasang dependensi database"
 (cd "$ROOT/db" && { [[ -f package.json ]] || npm init -y >/dev/null; } && npm install --no-audit --no-fund --loglevel=error \
   prisma@5.22.0 @prisma/client@5.22.0 pg@8 hash-wasm@4)
-(cd "$ROOT/db" && node db-setup.mjs role)
 
 SCHEMA=$(find "$ROOT/app/apps/web/.next/standalone" -path '*/.prisma/client/schema.prisma' | head -1)
 [[ -n $SCHEMA ]] || die "schema.prisma tidak ada di paket"
@@ -193,21 +175,17 @@ write "$ROOT/start-all.sh" <<'S'
 #!/bin/sh
 # Menjalankan semua layanan KVERSE. Aman dijalankan ulang: yang lama dihentikan dulu.
 ROOT=__ROOT__
-PGBIN=__ROOT__/pgpkg/node_modules/@embedded-postgres/linux-x64/native/bin
 for f in "$ROOT"/run/*.loop.pid "$ROOT"/run/*.pid; do
   [ -f "$f" ] || continue
   kill "$(cat "$f")" 2>/dev/null || true
   rm -f "$f"
 done
 sleep 2
-"$PGBIN/pg_ctl" -D "$ROOT/pg/data" status >/dev/null 2>&1 || \
-  "$PGBIN/pg_ctl" -D "$ROOT/pg/data" -o "-p __PGPORT__ -k $ROOT/run -c listen_addresses=127.0.0.1" -l "$ROOT/logs/postgres.log" -w start >/dev/null
 for s in web gateway proxy daemon tunnel; do
   nohup "$ROOT/loop.sh" "$s" >/dev/null 2>&1 </dev/null &
 done
 echo "Layanan dijalankan. Log: $ROOT/logs"
 S
-sed -i "s#__PGPORT__#$PG_PORT#g" "$ROOT/start-all.sh"
 chmod 700 "$ROOT/start-all.sh"
 
 say "Menjalankan panel"
